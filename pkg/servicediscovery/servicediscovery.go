@@ -21,7 +21,6 @@ func WriteServiceDiscoveryResponse(w http.ResponseWriter, sds schema.IServiceDis
 	if cachedResponse, exist := sds.GetCachedResponse(); exist {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cachedResponse)
-		w.WriteHeader(http.StatusOK)
 		return
 	}
 
@@ -40,7 +39,6 @@ func WriteServiceDiscoveryResponse(w http.ResponseWriter, sds schema.IServiceDis
 
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(res)
-	w.WriteHeader(http.StatusOK)
 }
 
 // GetServices returns the services from the provided service discovery getter
