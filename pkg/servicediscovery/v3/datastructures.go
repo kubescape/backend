@@ -3,9 +3,10 @@ package v3
 import "github.com/kubescape/backend/pkg/servicediscovery/schema"
 
 type ServiceDiscoveryClientV3 struct {
-	host   string
-	scheme string
-	path   string
+	host    string
+	scheme  string
+	path    string
+	rawPath string
 }
 
 type ServiceDiscoveryServerV3 struct {

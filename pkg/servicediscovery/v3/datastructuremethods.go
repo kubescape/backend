@@ -8,24 +8,34 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/kubescape/backend/pkg/servicediscovery/schema"
-	"github.com/kubescape/backend/pkg/utils"
 )
 
-func NewServiceDiscoveryClientV3(url string) (*ServiceDiscoveryClientV3, error) {
-	scheme, host, err := utils.ParseHost(url)
+// NewServiceDiscoveryClientV3 accepts a server address with an optional path
+// prefix. Addresses without a scheme use HTTPS.
+func NewServiceDiscoveryClientV3(address string) (*ServiceDiscoveryClientV3, error) {
+	if !strings.Contains(address, "://") {
+		address = "https://" + address
+	}
+	u, err := url.Parse(address)
 	if err != nil {
 		return nil, err
 	}
-	return &ServiceDiscoveryClientV3{scheme: scheme, host: host, path: ServiceDiscoveryPathV3}, nil
+	if u.Host == "" {
+		return nil, fmt.Errorf("service discovery server address must include a host")
+	}
+	u = u.JoinPath(ServiceDiscoveryPathV3)
+	return &ServiceDiscoveryClientV3{scheme: u.Scheme, host: u.Host, path: u.Path, rawPath: u.RawPath}, nil
 }
 
 func (sds *ServiceDiscoveryClientV3) GetServiceDiscoveryUrl() string {
 	u := url.URL{
-		Host:   sds.host,
-		Scheme: sds.scheme,
-		Path:   sds.path,
+		Host:    sds.host,
+		Scheme:  sds.scheme,
+		Path:    sds.path,
+		RawPath: sds.rawPath,
 	}
 	return u.String()
 }
