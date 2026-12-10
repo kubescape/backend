@@ -3,6 +3,10 @@ package servicediscovery
 import (
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kubescape/backend/pkg/servicediscovery/schema"
@@ -11,6 +15,7 @@ import (
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	v4 "github.com/kubescape/backend/pkg/servicediscovery/v4"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // v1
@@ -194,6 +199,75 @@ func TestServiceDiscoveryClientV3(t *testing.T) {
 	assert.NotEmpty(t, services.GetSynchronizerUrl())
 	assert.NotEmpty(t, services.GetStorageUrl())
 
+}
+
+func TestServiceDiscoveryClientV3URL(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		scheme  string
+		host    string
+		prefix  string
+	}{
+		{"https host", "https://x.y.z", "https", "x.y.z", ""},
+		{"default scheme", "x.y.z", "https", "x.y.z", ""},
+		{"path prefix", "https://x.y.z/ks-multi-hub", "https", "x.y.z", "/ks-multi-hub"},
+		{"trailing slash", "x.y.z/", "https", "x.y.z", ""},
+		{"HTTPS trailing slash", "https://x.y.z/", "https", "x.y.z", ""},
+		{"prefix trailing slash", "https://x.y.z/kubescape/", "https", "x.y.z", "/kubescape"},
+		{"nested prefix", "https://x.y.z/gateway/kubescape/", "https", "x.y.z", "/gateway/kubescape"},
+		{"schemeless prefix", "x.y.z/kubescape/", "https", "x.y.z", "/kubescape"},
+		{"HTTP and port", "http://localhost:8080/kubescape/", "http", "localhost:8080", "/kubescape"},
+		{"schemeless port", "localhost:8080/kubescape/", "https", "localhost:8080", "/kubescape"},
+		{"IPv6", "https://[::1]:8080/kubescape/", "https", "[::1]:8080", "/kubescape"},
+		{"escaped space", "https://x.y.z/team%20one/", "https", "x.y.z", "/team%20one"},
+		{"escaped slash", "https://x.y.z/team%2Fone/", "https", "x.y.z", "/team%2Fone"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, err := v3.NewServiceDiscoveryClientV3(tt.address)
+			require.NoError(t, err)
+			assert.Equal(t, tt.scheme, client.GetScheme())
+			assert.Equal(t, tt.host, client.GetHost())
+			assert.Equal(t, tt.scheme+"://"+tt.host+tt.prefix+v3.ServiceDiscoveryPathV3, client.GetServiceDiscoveryUrl())
+		})
+	}
+}
+
+func TestServiceDiscoveryClientV3InvalidURL(t *testing.T) {
+	for _, address := range []string{"", "https://", "https:///kubescape", "https://x.y.z/%zz", "https://x.y.z:invalid/kubescape"} {
+		t.Run(address, func(t *testing.T) {
+			client, err := v3.NewServiceDiscoveryClientV3(address)
+			require.Error(t, err)
+			assert.Nil(t, client)
+		})
+	}
+}
+
+func TestServiceDiscoveryClientV3PrefixedRequest(t *testing.T) {
+	for _, prefix := range []string{"/ks-multi-hub", "/kubescape/", "/team%2Fone/"} {
+		t.Run(prefix, func(t *testing.T) {
+			requests := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests <- r.URL.EscapedPath()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"version":"v3","response":{"api-server":"https://api.example.com"}}`)
+			}))
+			t.Cleanup(server.Close)
+
+			client, err := v3.NewServiceDiscoveryClientV3(server.URL + prefix)
+			require.NoError(t, err)
+			services, err := GetServices(client)
+			require.NoError(t, err)
+			assert.Equal(t, "https://api.example.com", services.GetApiServerUrl())
+			select {
+			case path := <-requests:
+				assert.Equal(t, strings.TrimRight(prefix, "/")+v3.ServiceDiscoveryPathV3, path)
+			default:
+				t.Fatal("discovery request did not reach the server")
+			}
+		})
+	}
 }
 
 func TestServiceDiscoveryFileV3(t *testing.T) {
