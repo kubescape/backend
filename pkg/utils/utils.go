@@ -65,12 +65,8 @@ func ErrAPI(resp *http.Response) error {
 
 	reason := new(strings.Builder)
 	if resp.Body != nil {
-		size := min(resp.ContentLength, maxSize)
-		if size > 0 {
-			reason.Grow(int(size))
-		}
-
-		_, _ = io.CopyN(reason, resp.Body, size)
+		// not limited by ContentLength: it is -1 for a chunked or decompressed response
+		_, _ = io.Copy(reason, io.LimitReader(resp.Body, maxSize))
 		defer resp.Body.Close()
 	}
 
@@ -89,12 +85,4 @@ func contains(s []string, str string) bool {
 	}
 
 	return false
-}
-
-func min(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-
-	return b
 }
