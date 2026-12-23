@@ -1,7 +1,11 @@
 package utils
 
 import (
+	"compress/gzip"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -90,6 +94,61 @@ func Test_ReadString(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("readString() = %v, want %v", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestErrAPIReason(t *testing.T) {
+	const reason = `{"error":"account is not active"}`
+	tests := map[string]struct {
+		handler http.HandlerFunc
+		want    string
+	}{
+		"with Content-Length": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, reason)
+			},
+			want: reason,
+		},
+		"chunked": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, reason)
+			},
+			want: reason,
+		},
+		"compressed": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.WriteHeader(http.StatusForbidden)
+				zw := gzip.NewWriter(w)
+				_, _ = io.WriteString(zw, reason)
+				_ = zw.Close()
+			},
+			want: reason,
+		},
+		"long and chunked": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, strings.Repeat("x", 5000))
+			},
+			want: strings.Repeat("x", 1024),
+		},
+		"no body": {
+			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(tt.handler)
+			defer server.Close()
+			resp, err := http.Get(server.URL)
+			require.NoError(t, err)
+
+			require.EqualError(t, ErrAPI(resp), "http-error: '403 Forbidden', reason: '"+tt.want+"'")
 		})
 	}
 }
