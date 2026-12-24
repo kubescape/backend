@@ -380,7 +380,10 @@ func (c *StorageClient) SendContainerProfileStream(ctx context.Context, profile 
 		Metadata:  &proto.ContainerProfileChunkMetadata{},
 		BlobChunk: payload[:cut],
 	}
-	if err := stream.Send(first); err != nil {
+	if err := stream.Send(first); err == io.EOF {
+		// The server has already ended the call; its response or status is the result.
+		return stream.CloseAndRecv()
+	} else if err != nil {
 		return nil, fmt.Errorf("failed to send first chunk: %w", err)
 	}
 
@@ -389,7 +392,10 @@ func (c *StorageClient) SendContainerProfileStream(ctx context.Context, profile 
 		if end > len(payload) {
 			end = len(payload)
 		}
-		if err := stream.Send(&proto.ContainerProfileChunk{BlobChunk: payload[offset:end]}); err != nil {
+		if err := stream.Send(&proto.ContainerProfileChunk{BlobChunk: payload[offset:end]}); err == io.EOF {
+			// The server has already ended the call; its response or status is the result.
+			return stream.CloseAndRecv()
+		} else if err != nil {
 			return nil, fmt.Errorf("failed to send chunk: %w", err)
 		}
 	}
@@ -791,7 +797,10 @@ func (c *StorageClient) PutSBOMStream(ctx context.Context, imageDigest, syftVers
 		},
 		BlobChunk: buf[:n],
 	}
-	if err := stream.Send(first); err != nil {
+	if err := stream.Send(first); err == io.EOF {
+		// The server has already ended the call; its response or status is the result.
+		return stream.CloseAndRecv()
+	} else if err != nil {
 		return nil, fmt.Errorf("failed to send first chunk: %w", err)
 	}
 
@@ -801,7 +810,10 @@ func (c *StorageClient) PutSBOMStream(ctx context.Context, imageDigest, syftVers
 	for readErr == nil {
 		n, readErr = io.ReadFull(r, buf)
 		if n > 0 {
-			if err := stream.Send(&proto.PutSBOMChunk{BlobChunk: buf[:n]}); err != nil {
+			if err := stream.Send(&proto.PutSBOMChunk{BlobChunk: buf[:n]}); err == io.EOF {
+				// The server has already ended the call; its response or status is the result.
+				return stream.CloseAndRecv()
+			} else if err != nil {
 				return nil, fmt.Errorf("failed to send chunk: %w", err)
 			}
 		}
