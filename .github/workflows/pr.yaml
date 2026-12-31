@@ -42,7 +42,7 @@ jobs:
     - name: golangci-lint
       uses: golangci/golangci-lint-action@v9
       with:
-        version: v2.12.2
+        version: v2.16.0
         args: --timeout 10m --build-tags=static
         # Block new findings while leaving existing lint debt outside this PR check.
         only-new-issues: true
